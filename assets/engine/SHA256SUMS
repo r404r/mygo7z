@@ -1,0 +1,5 @@
+# 7-Zip 26.06 release archives. Digests are pinned from GitHub Releases.
+# The Windows ZIP digest also matches the fork's published SHA256SUMS.txt.
+cf4ef636a7f54200a2c2acd9029137d016e0fda04d114f944490b84c7c50161d  7zip-fork-26.06-fork.1-portable-x64.zip
+edcc408aacce77da5223728f2eceb5e9f6dc713b8a9df934ad21e2a7f7560627  7z2606-linux-arm64.tar.xz
+b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd  7z2606-mac.tar.xz
