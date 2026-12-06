@@ -1,0 +1,242 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Version is the engine version pinned by the packaging manifest.
+const Version = "26.06"
+
+var (
+	ErrBundle  = errors.New("bundled 7-Zip engine is unavailable")
+	ErrVersion = errors.New("bundled 7-Zip version check failed")
+	ErrStart   = errors.New("could not start 7-Zip")
+	ErrOutput  = errors.New("could not finish reading 7-Zip output")
+)
+
+var versionLine = regexp.MustCompile(`(?m)^7-Zip(?: \([a-z]+\))? ([0-9]+\.[0-9]+(?:\.[0-9]+)*)(?:[ \t\r\n]|$)`)
+
+// Runner runs the version-checked engine next to the application executable.
+type Runner struct {
+	path string
+}
+
+// Open locates and verifies the engine in the running application's bundle.
+func Open(ctx context.Context) (*Runner, error) {
+	app, err := os.Executable()
+	if err != nil {
+		return nil, ErrBundle
+	}
+	app, err = filepath.EvalSymlinks(app)
+	if err != nil {
+		return nil, ErrBundle
+	}
+	return OpenBundle(ctx, filepath.Dir(app))
+}
+
+// OpenBundle verifies the engine in an explicitly supplied bundle directory.
+func OpenBundle(ctx context.Context, directory string) (*Runner, error) {
+	name, err := engineName(runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+	directory, err = pathArgument(directory)
+	if err != nil {
+		return nil, ErrBundle
+	}
+	r := &Runner{path: filepath.Join(directory, name)}
+	if !isRegular(r.path) || (name == "7z.exe" && !isRegular(filepath.Join(directory, "7z.dll"))) {
+		return nil, ErrBundle
+	}
+
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	result, err := r.run(probe, []string{"i", "-sccUTF-8", "-bso1", "-bse2", "-bsp0"}, "", Password{}, nil, nil)
+	if err != nil {
+		return nil, errors.Join(ErrVersion, err)
+	}
+	match := versionLine.FindStringSubmatch(result.Output)
+	if len(match) != 2 {
+		return nil, fmt.Errorf("%w: expected a 7-Zip %s banner", ErrVersion, Version)
+	}
+	if match[1] != Version {
+		return nil, fmt.Errorf("%w: expected %s, found %s", ErrVersion, Version, match[1])
+	}
+	return r, nil
+}
+
+func engineName(goos, goarch string) (string, error) {
+	switch goos + "/" + goarch {
+	case "windows/amd64":
+		return "7z.exe", nil
+	case "linux/arm64", "darwin/arm64":
+		return "7zz", nil
+	default:
+		return "", fmt.Errorf("%w for %s/%s", ErrBundle, goos, goarch)
+	}
+}
+
+func isRegular(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// Status is the outcome reported by 7-Zip or by the process adapter.
+type Status uint8
+
+const (
+	StatusFailed Status = iota
+	StatusSuccess
+	StatusWarning
+	StatusFatal
+	StatusInvalidArguments
+	StatusOutOfMemory
+	StatusCanceled
+)
+
+func (s Status) String() string {
+	switch s {
+	case StatusSuccess:
+		return "success"
+	case StatusWarning:
+		return "completed with warnings"
+	case StatusFatal:
+		return "fatal error"
+	case StatusInvalidArguments:
+		return "invalid arguments"
+	case StatusOutOfMemory:
+		return "out of memory"
+	case StatusCanceled:
+		return "canceled"
+	default:
+		return "failed"
+	}
+}
+
+func statusForExitCode(code int) Status {
+	switch code {
+	case 0:
+		return StatusSuccess
+	case 1:
+		return StatusWarning
+	case 2:
+		return StatusFatal
+	case 7:
+		return StatusInvalidArguments
+	case 8:
+		return StatusOutOfMemory
+	case 255:
+		return StatusCanceled
+	default:
+		return StatusFailed
+	}
+}
+
+// Result contains redacted engine text. ExitCode is the child process exit
+// code, or -1 if unavailable. Status includes failures in the adapter, such
+// as an incomplete listing after a successful child exit.
+// A truncated result contains only the start of its command output or diagnostics.
+type Result struct {
+	ExitCode    int
+	Status      Status
+	Output      string
+	Diagnostics string
+	Truncated   bool
+}
+
+// ExitError identifies an engine-reported nonzero exit, including warnings.
+type ExitError struct {
+	Code   int
+	Status Status
+}
+
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("7-Zip %s (exit %d)", e.Status, e.Code)
+}
+
+// ProgressFunc receives a percentage while the engine runs. A callback runs
+// on the stderr reader and must return promptly.
+type ProgressFunc func(percent int)
+
+func (r *Runner) run(ctx context.Context, args []string, dir string, password Password, progress ProgressFunc, stdout *limitedOutput) (Result, error) {
+	result := Result{ExitCode: -1, Status: StatusFailed}
+	if r == nil || r.path == "" {
+		return result, ErrBundle
+	}
+	if stdout == nil {
+		stdout = &limitedOutput{limit: consoleLimit}
+	}
+	stderr := diagnosticOutput{output: limitedOutput{limit: consoleLimit}, progress: progress}
+
+	cmd := exec.CommandContext(ctx, r.path, args...)
+	cmd.Dir = dir
+	// A nil Stdin connects the child to the null device.
+	cmd.Stdout = stdout
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = 2 * time.Second
+	configureCommand(cmd)
+	err := cmd.Run()
+	stderr.flush()
+
+	result.Output = password.redact(stdout.text())
+	result.Diagnostics = password.redact(stderr.output.text())
+	result.Truncated = stdout.truncated || stderr.output.truncated
+	if cmd.ProcessState != nil {
+		result.ExitCode = cmd.ProcessState.ExitCode()
+	}
+	if err == nil {
+		result.Status = StatusSuccess
+		return result, nil
+	}
+	if cause := ctx.Err(); cause != nil {
+		result.Status = StatusCanceled
+		return result, cause
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		result.Status = statusForExitCode(result.ExitCode)
+		return result, &ExitError{Code: result.ExitCode, Status: result.Status}
+	}
+	if cmd.ProcessState == nil {
+		return result, ErrStart
+	}
+	return result, ErrOutput
+}
+
+// Password keeps the password value out of formatted options and results.
+type Password struct {
+	value string
+}
+
+// NewPassword prepares a password for an engine request.
+func NewPassword(value string) Password {
+	return Password{value: value}
+}
+
+func (Password) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, "[REDACTED]")
+}
+
+func (p Password) redact(text string) string {
+	if p.value == "" {
+		return text
+	}
+	quoted := strconv.Quote(p.value)
+	return strings.NewReplacer(
+		"-p"+p.value, "[REDACTED]",
+		"-p"+quoted, "[REDACTED]",
+		p.value, "[REDACTED]",
+		quoted[1:len(quoted)-1], "[REDACTED]",
+	).Replace(text)
+}
