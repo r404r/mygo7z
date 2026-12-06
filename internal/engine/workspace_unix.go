@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
@@ -13,6 +14,12 @@ import (
 func lockWorkStore(file *os.File) error {
 	return syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 }
+
+func openSnapshotFile(root *os.Root, name string) (*os.File, error) {
+	return root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+}
+
+func isDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }
 
 func workObjectID(file *os.File) (string, error) {
 	info, err := file.Stat()

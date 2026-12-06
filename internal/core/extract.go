@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 
 	"github.com/r404r/mygo7z/internal/engine"
 )
@@ -78,11 +79,23 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 		snapshotFailure(ctx, out, err)
 		return
 	}
-	entries, result, err := s.runner.List(ctx, snapshot.Path, req.Password)
+	runner := s.runner
+	name := strings.ToLower(filepath.Base(req.Archive))
+	nested := strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".tgz")
+	if nested {
+		var prepared *engine.Runner
+		snapshot, prepared = s.prepareTarGzip(ctx, work, snapshot, req.Password, out)
+		if prepared == nil {
+			return
+		}
+		runner = prepared
+	}
+	entries, result, err := runner.List(ctx, snapshot.Path, req.Password)
 	out.record("preflight-list", result)
 	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
-		if out.State == Warning || errors.Is(err, engine.ErrListing) || errors.Is(err, engine.ErrListingLimit) {
+		if out.State == Warning || errors.Is(err, engine.ErrListing) || errors.Is(err, engine.ErrListingLimit) || errors.Is(err, engine.ErrUnsafeListing) ||
+			(nested && out.State == Failed && out.Problem == EngineFailure && result.ExitCode >= 0) {
 			out.fail(UnsafeArchive)
 		}
 		return
@@ -101,7 +114,7 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 		out.fail(publishProblem(err))
 		return
 	}
-	result, err = s.runner.VerifySelection(ctx, snapshot.Path, req.Password, inventory.Selection)
+	result, err = runner.VerifySelection(ctx, snapshot.Path, req.Password, inventory.Selection)
 	out.record("preflight-paths", result)
 	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
@@ -119,7 +132,7 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 		out.fail(PublicationFailed)
 		return
 	}
-	result, err = s.runner.Extract(ctx, snapshot.Path, engine.ExtractOptions{
+	result, err = runner.Extract(ctx, snapshot.Path, engine.ExtractOptions{
 		Destination: stage, Overwrite: engine.OverwriteSkip, Password: req.Password,
 		OnProgress: t.fileProgress(req.Password), ProgressFiles: inventory.Selection,
 	}, t.progress)
@@ -127,6 +140,12 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
 		return
+	}
+	if nested || strings.HasSuffix(name, ".7z.001") {
+		if err := snapshot.Verify(ctx); err != nil {
+			snapshotFailure(ctx, out, err)
+			return
+		}
 	}
 	if err := plan.Validate(); err != nil {
 		out.fail(UnsafeArchive)
@@ -143,11 +162,42 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 	}
 }
 
+func (s *Service) prepareTarGzip(ctx context.Context, work *engine.Workspace, snapshot engine.Snapshot, password Password, out *Outcome) (engine.Snapshot, *engine.Runner) {
+	preparer, ok := s.runner.(interface {
+		PrepareTarGzip(context.Context, *engine.Workspace, engine.Snapshot, Password, uint64, uint64) (engine.Snapshot, *engine.Runner, engine.Result, error)
+	})
+	if !ok {
+		out.fail(UnsafeArchive)
+		return engine.Snapshot{}, nil
+	}
+	available, err := s.space(filepath.Dir(work.Path()))
+	if err != nil {
+		out.fail(PublicationFailed)
+		return engine.Snapshot{}, nil
+	}
+	tar, runner, result, err := preparer.PrepareTarGzip(ctx, work, snapshot, password, s.policy.HardBytes, available)
+	out.record("prepare-tar", result)
+	if err == nil {
+		return tar, runner
+	}
+	var exit *engine.ExitError
+	switch {
+	case ctx.Err() != nil, errors.Is(err, engine.ErrPreparationLimit), errors.Is(err, engine.ErrStaging),
+		errors.Is(err, engine.ErrArchiveChanged), errors.Is(err, engine.ErrNoSpace), errors.As(err, &exit):
+		snapshotFailure(ctx, out, err)
+	default:
+		out.classify(ctx, result, err, password)
+	}
+	return engine.Snapshot{}, nil
+}
+
 func snapshotFailure(ctx context.Context, out *Outcome, err error) {
 	if ctx.Err() != nil {
 		out.State = interrupted(ctx.Err())
 	} else if errors.Is(err, engine.ErrNoSpace) {
 		out.fail(InsufficientSpace)
+	} else if errors.Is(err, engine.ErrPreparationLimit) {
+		out.fail(QuotaExceeded)
 	} else if errors.Is(err, engine.ErrStaging) {
 		out.fail(PublicationFailed)
 	} else {

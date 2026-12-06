@@ -33,6 +33,7 @@ var versionLine = regexp.MustCompile(`(?m)^7-Zip(?: \([a-z]+\))? ([0-9]+\.[0-9]+
 type Runner struct {
 	path    string
 	timeout time.Duration
+	tarSize int64 // When nonzero, read only the prepared TAR of this size.
 }
 
 // WithTimeout returns a copy whose individual engine invocations have the given
@@ -239,6 +240,7 @@ type runObservation struct {
 	fileAction   string
 	files        map[string]struct{}
 	warningPaths map[string]struct{}
+	binaryOutput io.Writer // Only for a byte stream on stdout, with no console text.
 }
 
 func (r *Runner) run(ctx context.Context, args []string, dir string, password Password, progress ProgressFunc, stdout *limitedOutput) (Result, error) {
@@ -286,6 +288,9 @@ func (r *Runner) runObserved(ctx context.Context, args []string, dir string, pas
 	cmd.Dir = dir
 	// A nil Stdin connects the child to the null device.
 	cmd.Stdout = stdout
+	if observe.binaryOutput != nil {
+		cmd.Stdout = observe.binaryOutput
+	}
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = 200 * time.Millisecond
 	err := runCommand(cmd)

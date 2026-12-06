@@ -1,0 +1,209 @@
+[
+  {
+    "id": "01-lzma",
+    "inbound": "7z",
+    "outbound": "7z",
+    "items": {
+      "notes/first.txt": "text",
+      "notes/second.txt": "text"
+    },
+    "method": "LZMA",
+    "solid": "off"
+  },
+  {
+    "id": "02-lzma2-solid",
+    "inbound": "7z",
+    "outbound": "7z",
+    "items": {
+      "notes/first.txt": "text",
+      "notes/second.txt": "text",
+      "raw/fixture.bin": "binary"
+    },
+    "method": "LZMA2",
+    "solid": "on"
+  },
+  {
+    "id": "03-ppmd",
+    "inbound": "7z",
+    "outbound": "zip",
+    "items": {
+      "notes/first.txt": "text",
+      "notes/second.txt": "text"
+    },
+    "method": "PPMd",
+    "solid": "off"
+  },
+  {
+    "id": "04-bzip2-7z",
+    "inbound": "7z",
+    "outbound": "7z",
+    "items": {
+      "repeat.txt": "text",
+      "zeros.bin": "zero"
+    },
+    "method": "BZip2",
+    "solid": "off"
+  },
+  {
+    "id": "05-encrypted-headers",
+    "inbound": "7z",
+    "outbound": "7z",
+    "items": {
+      "秘密 🌱/notes.txt": "text",
+      "empty": "dir"
+    },
+    "method": "LZMA2",
+    "solid": "off",
+    "encrypted": true
+  },
+  {
+    "id": "06-volume-set",
+    "inbound": "7z",
+    "outbound": "7z",
+    "items": {
+      "volume-data.bin": "random",
+      "check.txt": "text"
+    },
+    "method": "LZMA2",
+    "solid": "off",
+    "volume": "64k"
+  },
+  {
+    "id": "07-jpeg-7z",
+    "inbound": "7z",
+    "outbound": "zip",
+    "items": {
+      "image.jpg": "jpeg",
+      "description.txt": "text"
+    },
+    "method": "LZMA2",
+    "solid": "off"
+  },
+  {
+    "id": "08-zip-utf8",
+    "inbound": "zip",
+    "outbound": "zip",
+    "items": {
+      "归档 目录/中文 名称 🌱.txt": "text",
+      "résumé/日本語.txt": "text"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "09-zip-deep",
+    "inbound": "zip",
+    "outbound": "7z",
+    "items": {
+      "level-01/level-02/level-03/level-04/level-05/level-06/level-07/level-08/level-09/level-10/level-11/level-12/level-13/level-14/level-15/inside.txt": "text",
+      "level-01/level-02/level-03/level-04/level-05/level-06/level-07/level-08/level-09/level-10/level-11/level-12/level-13/level-14/level-15/empty": "dir"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "10-zip-store",
+    "inbound": "zip",
+    "outbound": "zip",
+    "items": {
+      "all-zero.bin": "zero",
+      "different.bin": "binary"
+    },
+    "method": "Store"
+  },
+  {
+    "id": "11-zip-bzip2",
+    "inbound": "zip",
+    "outbound": "zip",
+    "items": {
+      "bzip2.txt": "text",
+      "small-dir/zeros.bin": "zero"
+    },
+    "method": "BZip2"
+  },
+  {
+    "id": "12-zip-long",
+    "inbound": "zip",
+    "outbound": "7z",
+    "items": {
+      "long-file/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.txt": "text"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "13-tar-text",
+    "inbound": "tar",
+    "outbound": "7z",
+    "items": {
+      "notes/first.txt": "text",
+      "notes/second.txt": "text"
+    }
+  },
+  {
+    "id": "14-tar-empty",
+    "inbound": "tar",
+    "outbound": "zip",
+    "items": {
+      "empty-first": "dir",
+      "parent/empty-second": "dir",
+      "zero-length.dat": "empty-file"
+    }
+  },
+  {
+    "id": "15-tar-deep-binary",
+    "inbound": "tar",
+    "outbound": "7z",
+    "items": {
+      "level-01/level-02/level-03/level-04/level-05/level-06/level-07/level-08/level-09/level-10/level-11/level-12/level-13/level-14/level-15/opaque.bin": "binary",
+      "root.bin": "random"
+    }
+  },
+  {
+    "id": "16-tar-unicode-jpeg",
+    "inbound": "tar",
+    "outbound": "zip",
+    "items": {
+      "相册 🌄/原始 图.jpg": "jpeg",
+      "日本語.txt": "text"
+    }
+  },
+  {
+    "id": "17-targz-empty",
+    "inbound": "tar.gz",
+    "outbound": "7z",
+    "items": {
+      "payload-data/empty": "dir",
+      "payload-data/readme.txt": "text"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "18-targz-random",
+    "inbound": "tar.gz",
+    "outbound": "zip",
+    "items": {
+      "random.bin": "random",
+      "also-binary.bin": "binary"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "19-targz-unicode-deep",
+    "inbound": "tar.gz",
+    "outbound": "7z",
+    "items": {
+      "level-01/level-02/level-03/level-04/level-05/level-06/level-07/level-08/level-09/level-10/level-11/level-12/level-13/level-14/level-15/深处 😀.txt": "text",
+      "résumé.txt": "text"
+    },
+    "method": "Deflate"
+  },
+  {
+    "id": "20-targz-mixed",
+    "inbound": "tar.gz",
+    "outbound": "zip",
+    "items": {
+      "images/pattern.jpg": "jpeg",
+      "zeros/zeros.bin": "zero",
+      "metadata.txt": "text"
+    },
+    "method": "Deflate"
+  }
+]

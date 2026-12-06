@@ -127,7 +127,15 @@ func (r *Runner) List(ctx context.Context, archive string, password Password) ([
 }
 
 func (r *Runner) list(ctx context.Context, archive string, password Password, extra []string) ([]Entry, Result, error) {
-	args, err := commandArgs("l", archive, password, "-slt", "-ba")
+	checkTar := r != nil && r.tarSize > 0 && len(extra) == 0
+	switches := []string{"-slt"}
+	if !checkTar {
+		switches = append(switches, "-ba")
+	}
+	if r != nil && r.tarSize > 0 {
+		switches = append(switches, "-ttar")
+	}
+	args, err := commandArgs("l", archive, password, switches...)
 	if err != nil {
 		result, err := failed(err)
 		return nil, result, err
@@ -140,6 +148,10 @@ func (r *Runner) list(ctx context.Context, archive string, password Password, ex
 	if output.truncated {
 		result.Status = StatusFailed
 		return nil, result, ErrListingLimit
+	}
+	if checkTar && !completeTarListing(output.data.Bytes(), r.tarSize) {
+		result.Status = StatusFailed
+		return nil, result, ErrUnsafeListing
 	}
 	entries, err := ParseSLT(bytes.NewReader(output.data.Bytes()))
 	if err != nil {
@@ -163,7 +175,11 @@ func (r *Runner) Extract(ctx context.Context, archive string, options ExtractOpt
 	default:
 		return failed(fmt.Errorf("%w: an overwrite policy is required", ErrRequest))
 	}
-	args, err := commandArgs("x", archive, options.Password, "-ao"+string(options.Overwrite), "-o"+destination)
+	switches := []string{"-ao" + string(options.Overwrite), "-o" + destination}
+	if r != nil && r.tarSize > 0 {
+		switches = append(switches, "-ttar")
+	}
+	args, err := commandArgs("x", archive, options.Password, switches...)
 	if err != nil {
 		return failed(err)
 	}
@@ -188,6 +204,10 @@ func failed(err error) (Result, error) {
 }
 
 func commandArgs(command, archive string, password Password, switches ...string) ([]string, error) {
+	return archiveArgs(command, archive, password, append([]string{"-bso1", "-bse2", "-bsp2"}, switches...)...)
+}
+
+func archiveArgs(command, archive string, password Password, switches ...string) ([]string, error) {
 	absolute, err := pathArgument(archive)
 	if err != nil {
 		return nil, err
@@ -195,7 +215,7 @@ func commandArgs(command, archive string, password Password, switches ...string)
 	if !utf8.ValidString(password.value) || strings.ContainsAny(password.value, "\x00\b\r\n") {
 		return nil, fmt.Errorf("%w: password must be single-line UTF-8", ErrRequest)
 	}
-	args := []string{command, "-y", "-sccUTF-8", "-scsUTF-8", "-spd", "-bso1", "-bse2", "-bsp2"}
+	args := []string{command, "-y", "-sccUTF-8", "-scsUTF-8", "-spd"}
 	args = append(args, switches...)
 	if password.value != "" {
 		args = append(args, "-p"+password.value)
