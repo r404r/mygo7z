@@ -6,11 +6,11 @@ const progressDrain = 25 * time.Millisecond
 
 // progressRelay lets the stderr reader keep draining if a consumer stalls.
 // A bounded queue preserves ordinary progress sequences and drops excess frames.
-func progressRelay(consumer ProgressFunc) (ProgressFunc, func()) {
+func progressRelay(consumer ProgressUpdateFunc) (ProgressUpdateFunc, func()) {
 	if consumer == nil {
 		return nil, func() {}
 	}
-	queue := make(chan int, 128)
+	queue := make(chan ProgressUpdate, 128)
 	done := make(chan struct{})
 	stop := make(chan struct{})
 	go func() {
@@ -24,7 +24,7 @@ func progressRelay(consumer ProgressFunc) (ProgressFunc, func()) {
 			}
 		}
 	}()
-	return func(value int) {
+	return func(value ProgressUpdate) {
 			select {
 			case queue <- value:
 			default:

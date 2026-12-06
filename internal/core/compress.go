@@ -30,10 +30,11 @@ func (s *Service) compress(ctx context.Context, t *Task, req Request, out *Outco
 		Password: req.Password, EncryptHeaders: req.EncryptHeaders,
 		ExcludePaths:  work.ArchiveExclusions(req.SourceDir, req.Archive),
 		ListDirectory: work.Path(),
+		OnProgress:    t.fileProgress(req.Password),
 	}, t.progress)
 	t.finalize()
 	out.record("compress", res)
-	out.classify(ctx, res, err)
+	out.classify(ctx, res, err, req.Password)
 	if out.State != Succeeded {
 		return
 	}

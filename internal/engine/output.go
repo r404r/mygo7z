@@ -37,11 +37,12 @@ func (b *limitedOutput) text() string {
 }
 
 type diagnosticOutput struct {
-	output    limitedOutput
-	line      []byte
-	overflow  bool
-	pendingCR bool
-	progress  ProgressFunc
+	output         limitedOutput
+	line           []byte
+	overflow       bool
+	pendingCR      bool
+	reportProgress ProgressUpdateFunc
+	currentFile    func(string) string
 }
 
 func (d *diagnosticOutput) Write(p []byte) (int, error) {
@@ -80,13 +81,17 @@ func (d *diagnosticOutput) flush() {
 }
 
 func (d *diagnosticOutput) progressFrame() {
-	if d.progress != nil && len(d.line) != 0 {
+	if d.reportProgress != nil && len(d.line) != 0 {
 		text := strings.TrimLeft(string(d.line), " \t")
-		number, _, ok := strings.Cut(text, "%")
+		number, tail, ok := strings.Cut(text, "%")
 		if ok && len(number) >= 1 && len(number) <= 3 && strings.Trim(number, "0123456789") == "" {
 			percent, _ := strconv.Atoi(number)
 			if percent <= 100 {
-				d.progress(percent)
+				update := ProgressUpdate{Percent: percent}
+				if !d.overflow && d.currentFile != nil {
+					update.CurrentFile = d.currentFile(tail)
+				}
+				d.reportProgress(update)
 			}
 		}
 	}

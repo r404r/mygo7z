@@ -35,6 +35,7 @@ type AddOptions struct {
 	Level          *int
 	Password       Password
 	EncryptHeaders bool
+	OnProgress     ProgressUpdateFunc
 }
 
 type Overwrite string
@@ -50,6 +51,9 @@ type ExtractOptions struct {
 	Destination string
 	Overwrite   Overwrite
 	Password    Password
+	OnProgress  ProgressUpdateFunc
+	// ProgressFiles contains exact file names already verified against the archive.
+	ProgressFiles []Selection
 }
 
 // Add writes directly to archive. A caller that needs atomic publication
@@ -72,7 +76,11 @@ func (r *Runner) Add(ctx context.Context, archive string, options AddOptions, pr
 		return failed(err)
 	}
 	defer os.Remove(list)
-	return r.run(ctx, append(args, "@"+list), source, options.Password, progress, nil)
+	files, warningPaths := addObservedPaths(source, options.Inputs, options.OnProgress != nil)
+	observe := runObservation{
+		progress: options.OnProgress, fileAction: "+", files: files, warningPaths: warningPaths,
+	}
+	return r.runObserved(ctx, append(args, "@"+list), source, options.Password, progress, nil, observe)
 }
 
 func addSwitches(options AddOptions) ([]string, error) {
@@ -159,7 +167,11 @@ func (r *Runner) Extract(ctx context.Context, archive string, options ExtractOpt
 	if err != nil {
 		return failed(err)
 	}
-	return r.run(ctx, args, "", options.Password, progress, nil)
+	observe := runObservation{progress: options.OnProgress, fileAction: "-"}
+	if options.OnProgress != nil {
+		observe.files = extractProgressFiles(options.ProgressFiles)
+	}
+	return r.runObserved(ctx, args, "", options.Password, progress, nil, observe)
 }
 
 // Test checks the archive's integrity using the supplied password if present.

@@ -13,6 +13,10 @@ Use `core.NewService` with a fake engine in Core tests.
 of `List`, `Compress`, `Extract`, or `Test`. The context controls the task's
 lifetime. Read `task.Snapshot()` from an appropriate UI timer to see its
 state and latest progress. A percent of -1 means progress is unavailable.
+`Snapshot.CurrentFile` may name a file from a verified compression or
+extraction progress frame. It is cleared when only a percentage is known
+and when the task leaves the running state. Show percentage alone if it
+is empty. Integrity tests and listings can also have no current file.
 `Done()` closes with a terminal result. `Wait(ctx)` reads the outcome from
 any goroutine; its context can stop waiting independently.
 
@@ -30,7 +34,12 @@ Opening, rendering and returning to a usable desktop state are T4 tests.
 
 Use `Outcome.State`, `Problem` and `Published` for messaging. A compression
 warning carries the native exit code and available diagnostics, with
-`Published == false`. A password problem means the engine indicated a
+`Published == false`. `UnprocessedFiles` contains the explicitly selected
+names that can be verified from counted engine warning blocks.
+`UnprocessedFilesComplete` is true when all rows can be accounted for.
+Unknown or obscured names and truncated output leave it false, even if
+some file names are available. Structured paths that would disclose a
+password are omitted. A password problem means the engine indicated a
 password prompt or failure to decrypt. A damaged encrypted archive can
 produce the same outcome. Treat archive entries as application data.
 Use the returned diagnostic records for display or logs. They include

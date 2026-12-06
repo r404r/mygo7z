@@ -10,13 +10,14 @@ import (
 const usage = "Usage: mygo7z [--open <archive> | --extract-to <dir> <archive>]"
 
 func main() {
-	if _, err := parseArgs(os.Args[1:]); err != nil {
+	options, err := parseArgs(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 
-	if err := ui.Run(); err != nil {
+	if err := ui.Run(ui.Launch{Archive: options.archive, ExtractDir: options.extractDir}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

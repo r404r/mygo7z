@@ -210,7 +210,7 @@ func (s *Service) execute(job job) Outcome {
 		entries, result, err := s.runner.List(ctx, req.Archive, req.Password)
 		t.finalize()
 		out.record("list", result)
-		out.classify(ctx, result, err)
+		out.classify(ctx, result, err, req.Password)
 		if out.State == Succeeded {
 			out.Entries = entries
 		}
@@ -218,7 +218,7 @@ func (s *Service) execute(job job) Outcome {
 		result, err := s.runner.Test(ctx, req.Archive, req.Password, t.progress)
 		t.finalize()
 		out.record("test", result)
-		out.classify(ctx, result, err)
+		out.classify(ctx, result, err, req.Password)
 	case Compress:
 		s.compress(ctx, t, req, &out)
 	case Extract:
@@ -231,7 +231,7 @@ func (out *Outcome) record(stage string, result engine.Result) {
 	out.Diagnostics = append(out.Diagnostics, Diagnostic{stage, result.ExitCode, result.Diagnostics, result.Truncated})
 }
 
-func (out *Outcome) classify(ctx context.Context, result engine.Result, err error) {
+func (out *Outcome) classify(ctx context.Context, result engine.Result, err error, password Password) {
 	switch {
 	case ctx.Err() != nil:
 		out.State = interrupted(ctx.Err())
@@ -241,6 +241,7 @@ func (out *Outcome) classify(ctx context.Context, result engine.Result, err erro
 		out.State = Canceled
 	case result.Status == engine.StatusWarning && result.ExitCode == 1:
 		out.State = Warning
+		out.UnprocessedFiles, out.UnprocessedFilesComplete = engine.PublicWarningFiles(result, password)
 	case result.Status == engine.StatusSuccess && result.ExitCode == 0 && err == nil:
 		out.State = Succeeded
 	default:

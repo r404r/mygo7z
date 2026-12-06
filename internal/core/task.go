@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -106,13 +107,19 @@ type Outcome struct {
 	EngineVersion string
 	Entries       []Entry
 	Diagnostics   []Diagnostic
+
+	// UnprocessedFiles lists the known paths behind an engine warning.
+	// Complete is true only when the engine accounted for the whole list.
+	UnprocessedFiles         []string
+	UnprocessedFilesComplete bool
 }
 
 type Snapshot struct {
-	ID        string
-	Operation Operation
-	State     State
-	Percent   int // -1 until an engine progress frame is received
+	ID          string
+	Operation   Operation
+	State       State
+	Percent     int    // -1 until an engine progress frame is received
+	CurrentFile string // Empty when the engine has not identified the current file.
 }
 
 // Task is safe for concurrent polling, waiting and cancellation.
@@ -149,7 +156,9 @@ func (t *Task) Done() <-chan struct{} { return t.done }
 func (t *Task) Wait(ctx context.Context) (Outcome, error) {
 	select {
 	case <-t.done:
-		return t.outcome, nil
+		out := t.outcome
+		out.UnprocessedFiles = slices.Clone(out.UnprocessedFiles)
+		return out, nil
 	case <-ctx.Done():
 		return Outcome{}, ctx.Err()
 	}
@@ -166,6 +175,7 @@ func (t *Task) Cancel() bool {
 			return false
 		}
 		t.cancel()
+		t.view.CurrentFile = ""
 		if t.view.State == Queued {
 			t.finishLocked(t.result(Canceled))
 		}
@@ -193,10 +203,25 @@ func (t *Task) progress(percent int) {
 	}
 }
 
+func (t *Task) fileProgress(password Password) engine.ProgressUpdateFunc {
+	return func(update engine.ProgressUpdate) {
+		name := password.PublicFileName(update.CurrentFile)
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.view.State == Running && update.Percent >= 0 && update.Percent <= 100 {
+			t.view.Percent = update.Percent
+			if t.ctx.Err() == nil {
+				t.view.CurrentFile = name
+			}
+		}
+	}
+}
+
 func (t *Task) finalize() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.view.State = Finalizing
+	t.view.CurrentFile = ""
 }
 
 func (t *Task) beginPublish(ctx context.Context) bool {
@@ -218,7 +243,11 @@ func (t *Task) finishLocked(out Outcome) {
 		out.State, out.Problem = interrupted(t.ctx.Err()), NoProblem
 		out.Entries = nil
 	}
+	if out.State != Warning {
+		out.UnprocessedFiles, out.UnprocessedFilesComplete = nil, false
+	}
 	t.view.State = out.State
+	t.view.CurrentFile = ""
 	t.outcome = out
 	t.cancel()
 	close(t.done)

@@ -80,7 +80,7 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 	}
 	entries, result, err := s.runner.List(ctx, snapshot.Path, req.Password)
 	out.record("preflight-list", result)
-	out.classify(ctx, result, err)
+	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
 		if out.State == Warning || errors.Is(err, engine.ErrListing) || errors.Is(err, engine.ErrListingLimit) {
 			out.fail(UnsafeArchive)
@@ -103,7 +103,7 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 	}
 	result, err = s.runner.VerifySelection(ctx, snapshot.Path, req.Password, inventory.Selection)
 	out.record("preflight-paths", result)
-	out.classify(ctx, result, err)
+	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
 		if out.State != Canceled && out.State != TimedOut {
 			out.fail(UnsafeArchive)
@@ -121,9 +121,10 @@ func (s *Service) extract(ctx context.Context, t *Task, req Request, out *Outcom
 	}
 	result, err = s.runner.Extract(ctx, snapshot.Path, engine.ExtractOptions{
 		Destination: stage, Overwrite: engine.OverwriteSkip, Password: req.Password,
+		OnProgress: t.fileProgress(req.Password), ProgressFiles: inventory.Selection,
 	}, t.progress)
 	out.record("extract", result)
-	out.classify(ctx, result, err)
+	out.classify(ctx, result, err, req.Password)
 	if out.State != Succeeded {
 		return
 	}

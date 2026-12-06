@@ -90,8 +90,8 @@ func TestParseSLT(t *testing.T) {
 func TestDiagnosticStream(t *testing.T) {
 	var progress []int
 	output := diagnosticOutput{
-		output:   limitedOutput{limit: consoleLimit},
-		progress: func(percent int) { progress = append(progress, percent) },
+		output:         limitedOutput{limit: consoleLimit},
+		reportProgress: func(update ProgressUpdate) { progress = append(progress, update.Percent) },
 	}
 	for _, chunk := range []string{
 		"  0M Scan ./\b\b  ", " \b\b  12% 3 + 文件", "\b\bWARNING text\r",

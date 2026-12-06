@@ -162,12 +162,14 @@ func statusForExitCode(code int) Status {
 // as an incomplete listing after a successful child exit.
 // A truncated result contains only the start of its command output or diagnostics.
 type Result struct {
-	ExitCode    int
-	Status      Status
-	Output      string
-	Diagnostics string
-	Truncated   bool
-	Failure     FailureKind
+	ExitCode                 int
+	Status                   Status
+	Output                   string
+	Diagnostics              string
+	Truncated                bool
+	Failure                  FailureKind
+	UnprocessedFiles         []string
+	UnprocessedFilesComplete bool
 }
 
 // FailureKind records a known engine failure without making UI parse text.
@@ -224,7 +226,26 @@ func (e *ExitError) Error() string {
 // operation returns, so callbacks should return promptly.
 type ProgressFunc func(percent int)
 
+// ProgressUpdate reports the same percentage and an optional verified file.
+type ProgressUpdate struct {
+	Percent     int
+	CurrentFile string
+}
+
+type ProgressUpdateFunc func(ProgressUpdate)
+
+type runObservation struct {
+	progress     ProgressUpdateFunc
+	fileAction   string
+	files        map[string]struct{}
+	warningPaths map[string]struct{}
+}
+
 func (r *Runner) run(ctx context.Context, args []string, dir string, password Password, progress ProgressFunc, stdout *limitedOutput) (Result, error) {
+	return r.runObserved(ctx, args, dir, password, progress, stdout, runObservation{})
+}
+
+func (r *Runner) runObserved(ctx context.Context, args []string, dir string, password Password, progress ProgressFunc, stdout *limitedOutput, observe runObservation) (Result, error) {
 	result := Result{ExitCode: -1, Status: StatusFailed}
 	if r == nil || r.path == "" {
 		return result, ErrBundle
@@ -238,8 +259,28 @@ func (r *Runner) run(ctx context.Context, args []string, dir string, password Pa
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	publish, finish := progressRelay(progress)
-	stderr := diagnosticOutput{output: limitedOutput{limit: consoleLimit}, progress: publish}
+	var consumer ProgressUpdateFunc
+	if progress != nil || observe.progress != nil {
+		consumer = func(update ProgressUpdate) {
+			if observe.progress != nil {
+				observe.progress(update)
+			}
+			if progress != nil {
+				progress(update.Percent)
+			}
+		}
+	}
+	publish, finish := progressRelay(consumer)
+	stderr := diagnosticOutput{output: limitedOutput{limit: consoleLimit}, reportProgress: publish}
+	if observe.progress != nil && len(observe.files) != 0 {
+		stderr.currentFile = func(tail string) string {
+			name := progressFile(tail, observe.fileAction)
+			if _, verified := observe.files[name]; verified {
+				return password.PublicFileName(name)
+			}
+			return ""
+		}
+	}
 
 	cmd := exec.CommandContext(ctx, r.path, args...)
 	cmd.Dir = dir
@@ -272,6 +313,11 @@ func (r *Runner) run(ctx context.Context, args []string, dir string, password Pa
 	if errors.As(err, &exit) {
 		result.Failure = failureKind(result.ExitCode, stdout.text(), stderr.output.text())
 		result.Status = statusForExitCode(result.ExitCode)
+		if result.Status == StatusWarning && observe.warningPaths != nil {
+			result.UnprocessedFiles, result.UnprocessedFilesComplete = warningFiles(
+				stdout.text(), result.Truncated, observe.warningPaths, password,
+			)
+		}
 		return result, &ExitError{Code: result.ExitCode, Status: result.Status}
 	}
 	if cmd.ProcessState == nil {
