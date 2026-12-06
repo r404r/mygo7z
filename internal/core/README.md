@@ -9,6 +9,24 @@ and its backup. Blocked recovery retains the available files for inspection.
 The state directory holds an exclusive process lock until `Close`.
 Use `core.NewService` with a fake engine in Core tests.
 
+Application startup checks the SHA-256 of the engine files beside the
+resolved application executable before running `7z i`. Link with
+`-X github.com/r404r/mygo7z/internal/engine.bundleSHA256=<hex>[,<hex>]`
+using the final files, with lowercase hex and no spaces. Windows uses
+the digest of `7z.exe` followed by the digest of `7z.dll`. Linux and
+macOS use the digest of `7zz`. For signing, hash the signed engine bytes
+before linking the app. The app uses the digests linked into its own
+binary. Missing or invalid linked digests block startup before the probe.
+Use `errors.Is` with `ErrEngineUnavailable`, `ErrEngineDigests`,
+`ErrEngineIntegrity`, or `ErrEngineVersion` to classify startup errors.
+
+The T0 development script `sh scripts/build-t0.sh [GOOS GOARCH]` injects
+the digests of the binaries it installs. A plain `go build ./cmd/app`
+compiles but cannot start archive tasks without linked digests. Tests and
+development tools that supply their own bundle directory can call
+`engine.OpenBundle(ctx, dir)`, which checks file presence and the
+version banner. This explicit API is used by the interop corpus.
+
 `Submit(ctx, Request)` takes a copy of the operation choices and queues one
 of `List`, `Compress`, `Extract`, or `Test`. The context controls the task's
 lifetime. Read `task.Snapshot()` from an appropriate UI timer to see its

@@ -5,11 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -44,64 +41,21 @@ func (r *Runner) WithTimeout(timeout time.Duration) *Runner {
 	return &copy
 }
 
-// Open locates and verifies the engine in the running application's bundle.
-func Open(ctx context.Context) (*Runner, error) {
-	app, err := os.Executable()
-	if err != nil {
-		return nil, ErrBundle
-	}
-	app, err = filepath.EvalSymlinks(app)
-	if err != nil {
-		return nil, ErrBundle
-	}
-	return OpenBundle(ctx, filepath.Dir(app))
-}
-
-// OpenBundle verifies the engine in an explicitly supplied bundle directory.
-func OpenBundle(ctx context.Context, directory string) (*Runner, error) {
-	name, err := engineName(runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		return nil, err
-	}
-	directory, err = pathArgument(directory)
-	if err != nil {
-		return nil, ErrBundle
-	}
-	r := &Runner{path: filepath.Join(directory, name)}
-	if !isRegular(r.path) || (name == "7z.exe" && !isRegular(filepath.Join(directory, "7z.dll"))) {
-		return nil, ErrBundle
-	}
-
+func (r *Runner) probeVersion(ctx context.Context) error {
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	result, err := r.run(probe, []string{"i", "-sccUTF-8", "-bso1", "-bse2", "-bsp0"}, "", Password{}, nil, nil)
 	if err != nil {
-		return nil, errors.Join(ErrVersion, err)
+		return errors.Join(ErrVersion, err)
 	}
 	match := versionLine.FindStringSubmatch(result.Output)
 	if len(match) != 2 {
-		return nil, fmt.Errorf("%w: expected a 7-Zip %s banner", ErrVersion, Version)
+		return fmt.Errorf("%w: expected a 7-Zip %s banner", ErrVersion, Version)
 	}
 	if match[1] != Version {
-		return nil, fmt.Errorf("%w: expected %s, found %s", ErrVersion, Version, match[1])
+		return fmt.Errorf("%w: expected %s, found %s", ErrVersion, Version, match[1])
 	}
-	return r, nil
-}
-
-func engineName(goos, goarch string) (string, error) {
-	switch goos + "/" + goarch {
-	case "windows/amd64":
-		return "7z.exe", nil
-	case "linux/arm64", "darwin/arm64":
-		return "7zz", nil
-	default:
-		return "", fmt.Errorf("%w for %s/%s", ErrBundle, goos, goarch)
-	}
-}
-
-func isRegular(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+	return nil
 }
 
 // Status is the outcome reported by 7-Zip or by the process adapter.

@@ -15,8 +15,19 @@ build_target() {
     target_dir="dist/$target_os-$target_arch"
     mkdir -p "$target_dir"
     python3 scripts/fetch-engine.py "$target_os" "$target_arch" "$target_dir"
+    bundle_digests=$(python3 - "$target_dir" "$target_os" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+directory = Path(sys.argv[1])
+names = ("7z.exe", "7z.dll") if sys.argv[2] == "windows" else ("7zz",)
+print(",".join(hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in names))
+PY
+    )
     GOOS="$target_os" GOARCH="$target_arch" CGO_ENABLED=0 \
-        go build -o "$target_dir/$executable" ./cmd/app
+        go build -ldflags "-X github.com/r404r/mygo7z/internal/engine.bundleSHA256=$bundle_digests" \
+        -o "$target_dir/$executable" ./cmd/app
     printf 'Built %s\n' "$target_dir/$executable"
 }
 

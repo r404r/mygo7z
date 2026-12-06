@@ -26,6 +26,12 @@ var (
 	ErrRequest = errors.New("invalid archive task")
 	ErrBusy    = errors.New("archive task service is busy")
 	ErrClosed  = errors.New("archive task service is closed")
+
+	// Startup errors from Open, for errors.Is checks by application callers.
+	ErrEngineUnavailable = engine.ErrBundle
+	ErrEngineDigests     = engine.ErrBundleDigests
+	ErrEngineIntegrity   = engine.ErrBundleIntegrity
+	ErrEngineVersion     = engine.ErrVersion
 )
 
 const defaultTaskTimeout = 30 * time.Minute
