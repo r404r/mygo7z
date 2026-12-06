@@ -29,6 +29,8 @@ const (
 type AddOptions struct {
 	SourceDir      string
 	Inputs         []string
+	ExcludePaths   []string
+	ListDirectory  string
 	Format         Format
 	Level          *int
 	Password       Password
@@ -65,7 +67,7 @@ func (r *Runner) Add(ctx context.Context, archive string, options AddOptions, pr
 	if err != nil {
 		return failed(err)
 	}
-	list, err := writeList(options.Inputs)
+	list, err := writeNames(options.Inputs, true, options.ListDirectory)
 	if err != nil {
 		return failed(err)
 	}
@@ -102,18 +104,28 @@ func addSwitches(options AddOptions) ([]string, error) {
 		}
 		switches = append(switches, "-mhe=on")
 	}
+	for _, name := range options.ExcludePaths {
+		if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "\x00\r\n") {
+			return nil, ErrRequest
+		}
+		switches = append(switches, "-x!"+name)
+	}
 	return switches, nil
 }
 
 // List reads the complete technical listing for one archive.
 func (r *Runner) List(ctx context.Context, archive string, password Password) ([]Entry, Result, error) {
+	return r.list(ctx, archive, password, nil)
+}
+
+func (r *Runner) list(ctx context.Context, archive string, password Password, extra []string) ([]Entry, Result, error) {
 	args, err := commandArgs("l", archive, password, "-slt", "-ba")
 	if err != nil {
 		result, err := failed(err)
 		return nil, result, err
 	}
 	output := limitedOutput{limit: listingLimit}
-	result, err := r.run(ctx, args, "", password, nil, &output)
+	result, err := r.run(ctx, append(args, extra...), "", password, nil, &output)
 	if err != nil {
 		return nil, result, err
 	}
@@ -193,6 +205,10 @@ func pathArgument(path string) (string, error) {
 }
 
 func writeList(inputs []string) (string, error) {
+	return writeNames(inputs, true, "")
+}
+
+func writeNames(inputs []string, clean bool, directory string) (string, error) {
 	if len(inputs) == 0 {
 		return "", fmt.Errorf("%w: no input paths", ErrRequest)
 	}
@@ -201,7 +217,7 @@ func writeList(inputs []string) (string, error) {
 			return "", fmt.Errorf("%w: input paths must be single-line UTF-8 paths relative to the source directory", ErrRequest)
 		}
 	}
-	file, err := os.CreateTemp("", "mygo7z-input-*.utf8")
+	file, err := os.CreateTemp(directory, "mygo7z-input-*.utf8")
 	if err != nil {
 		return "", ErrListFile
 	}
@@ -214,7 +230,10 @@ func writeList(inputs []string) (string, error) {
 	for _, path := range inputs {
 		// Keep trailing spaces by quoting each record. A leading "./" makes
 		// 7-Zip drop directory prefixes from selected files, so clean it off.
-		_, err = fmt.Fprintf(file, "\"%s\"\n", filepath.Clean(path))
+		if clean {
+			path = filepath.Clean(path)
+		}
+		_, err = fmt.Fprintf(file, "\"%s\"\n", path)
 		if err != nil {
 			return "", ErrListFile
 		}

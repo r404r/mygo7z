@@ -17,6 +17,9 @@ const goldenReplayDir = "MYGO7Z_TEST_GOLDEN_REPLAY_DIR"
 
 // The test binary can act as a child process that emits captured engine bytes.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "--supervisor-fixture" {
+		os.Exit(supervisorFixture(os.Args[2:]))
+	}
 	if dir := os.Getenv(goldenReplayDir); dir != "" && len(os.Args) > 1 {
 		capture := map[string]string{"l": "list", "a": "progress", "t": "error"}[os.Args[1]]
 		if capture != "" {

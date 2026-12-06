@@ -18,6 +18,8 @@ import (
 // Version is the engine version pinned by the packaging manifest.
 const Version = "26.06"
 
+const defaultTimeout = 30 * time.Minute
+
 var (
 	ErrBundle  = errors.New("bundled 7-Zip engine is unavailable")
 	ErrVersion = errors.New("bundled 7-Zip version check failed")
@@ -29,7 +31,16 @@ var versionLine = regexp.MustCompile(`(?m)^7-Zip(?: \([a-z]+\))? ([0-9]+\.[0-9]+
 
 // Runner runs the version-checked engine next to the application executable.
 type Runner struct {
-	path string
+	path    string
+	timeout time.Duration
+}
+
+// WithTimeout returns a copy whose individual engine invocations have the given
+// deadline. A nonpositive value selects the default finite deadline.
+func (r *Runner) WithTimeout(timeout time.Duration) *Runner {
+	copy := *r
+	copy.timeout = timeout
+	return &copy
 }
 
 // Open locates and verifies the engine in the running application's bundle.
@@ -103,6 +114,7 @@ const (
 	StatusInvalidArguments
 	StatusOutOfMemory
 	StatusCanceled
+	StatusTimedOut
 )
 
 func (s Status) String() string {
@@ -119,6 +131,8 @@ func (s Status) String() string {
 		return "out of memory"
 	case StatusCanceled:
 		return "canceled"
+	case StatusTimedOut:
+		return "timed out"
 	default:
 		return "failed"
 	}
@@ -153,6 +167,46 @@ type Result struct {
 	Output      string
 	Diagnostics string
 	Truncated   bool
+	Failure     FailureKind
+}
+
+// FailureKind records a known engine failure without making UI parse text.
+type FailureKind uint8
+
+const (
+	FailureUnknown FailureKind = iota
+	FailurePassword
+	FailureSpace
+)
+
+func failureKind(code int, output, diagnostics string) FailureKind {
+	if code == 255 && strings.Contains(output, "\nEnter password:") {
+		return FailurePassword
+	}
+	if code == 2 {
+		systemError := false
+		for line := range strings.Lines(diagnostics) {
+			line = strings.TrimSpace(line)
+			switch line {
+			case "Cannot open encrypted archive. Wrong password?":
+				return FailurePassword
+			case "No space left on device", "There is not enough space on the disk.":
+				if systemError {
+					return FailureSpace
+				}
+			default:
+				if strings.HasPrefix(line, "ERROR: Data Error in encrypted file. Wrong password? :") ||
+					strings.HasPrefix(line, "ERROR: CRC Failed in encrypted file. Wrong password? :") ||
+					(strings.HasPrefix(line, "ERROR: ") && strings.HasSuffix(line, " : Cannot open encrypted archive. Wrong password?")) {
+					return FailurePassword
+				}
+			}
+			if line != "" {
+				systemError = line == "System ERROR:"
+			}
+		}
+	}
+	return FailureUnknown
 }
 
 // ExitError identifies an engine-reported nonzero exit, including warnings.
@@ -165,8 +219,9 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("7-Zip %s (exit %d)", e.Status, e.Code)
 }
 
-// ProgressFunc receives a percentage while the engine runs. A callback runs
-// on the stderr reader and must return promptly.
+// ProgressFunc receives a percentage on a worker separate from the engine pipes.
+// A slow consumer may miss frames. An in-flight callback may finish after the
+// operation returns, so callbacks should return promptly.
 type ProgressFunc func(percent int)
 
 func (r *Runner) run(ctx context.Context, args []string, dir string, password Password, progress ProgressFunc, stdout *limitedOutput) (Result, error) {
@@ -177,17 +232,24 @@ func (r *Runner) run(ctx context.Context, args []string, dir string, password Pa
 	if stdout == nil {
 		stdout = &limitedOutput{limit: consoleLimit}
 	}
-	stderr := diagnosticOutput{output: limitedOutput{limit: consoleLimit}, progress: progress}
+	timeout := r.timeout
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	publish, finish := progressRelay(progress)
+	stderr := diagnosticOutput{output: limitedOutput{limit: consoleLimit}, progress: publish}
 
 	cmd := exec.CommandContext(ctx, r.path, args...)
 	cmd.Dir = dir
 	// A nil Stdin connects the child to the null device.
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
-	cmd.WaitDelay = 2 * time.Second
-	configureCommand(cmd)
-	err := cmd.Run()
+	cmd.WaitDelay = 200 * time.Millisecond
+	err := runCommand(cmd)
 	stderr.flush()
+	finish()
 
 	result.Output = password.redact(stdout.text())
 	result.Diagnostics = password.redact(stderr.output.text())
@@ -201,10 +263,14 @@ func (r *Runner) run(ctx context.Context, args []string, dir string, password Pa
 	}
 	if cause := ctx.Err(); cause != nil {
 		result.Status = StatusCanceled
+		if errors.Is(cause, context.DeadlineExceeded) {
+			result.Status = StatusTimedOut
+		}
 		return result, cause
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		result.Failure = failureKind(result.ExitCode, stdout.text(), stderr.output.text())
 		result.Status = statusForExitCode(result.ExitCode)
 		return result, &ExitError{Code: result.ExitCode, Status: result.Status}
 	}
