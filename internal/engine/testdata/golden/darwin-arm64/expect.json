@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "目录",
+      "size": 0,
+      "packedSize": 0,
+      "properties": {"Folder": "+", "Method": "Store"}
+    },
+    {
+      "path": "目录/备注 = 数据.txt",
+      "size": 22,
+      "packedSize": 22,
+      "properties": {"Folder": "-", "Comment": "first line\r_second line", "CRC": "2228F074"}
+    },
+    {
+      "path": "plain.txt",
+      "size": 4,
+      "packedSize": 4,
+      "properties": {"Folder": "-", "Method": "Store"}
+    }
+  ],
+  "progress": [0, 11, 21, 32, 42, 53, 66, 79, 92],
+  "diagnostics": "ERROR: invalid.7z\ninvalid.7z\nOpen ERROR: Cannot open the file as [7z] archive\n\n\nERRORS:\nIs not archive\n"
+}

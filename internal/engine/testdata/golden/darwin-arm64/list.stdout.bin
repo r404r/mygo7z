@@ -1,0 +1,54 @@
+Path = 目录
+Folder = +
+Size = 0
+Packed Size = 0
+Modified = 2020-01-02 03:04:06
+Created = 
+Accessed = 
+Attributes = D drwxr-xr-x
+Encrypted = -
+Comment = 
+CRC = 
+Method = Store
+Characteristics = UTF8
+Host OS = Unix
+Version = 20
+Volume Index = 0
+Offset = 0
+
+Path = 目录/备注 = 数据.txt
+Folder = -
+Size = 22
+Packed Size = 22
+Modified = 2020-01-02 03:04:06
+Created = 
+Accessed = 
+Attributes = V 01800000 0rw-------
+Encrypted = -
+Comment = first line_second line
+CRC = 2228F074
+Method = Store
+Characteristics = UTF8
+Host OS = Unix
+Version = 20
+Volume Index = 0
+Offset = 37
+
+Path = plain.txt
+Folder = -
+Size = 4
+Packed Size = 4
+Modified = 2020-01-02 03:04:06
+Created = 
+Accessed = 
+Attributes = V 01800000 0rw-------
+Encrypted = -
+Comment = 
+CRC = B63CFBCD
+Method = Store
+Characteristics = 
+Host OS = Unix
+Version = 20
+Volume Index = 0
+Offset = 115
+

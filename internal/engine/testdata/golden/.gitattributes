@@ -1,0 +1,2 @@
+*.bin binary
+**/*.txt -text whitespace=cr-at-eol

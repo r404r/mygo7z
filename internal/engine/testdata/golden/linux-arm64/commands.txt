@@ -1,0 +1,4 @@
+version: 7zz i -sccUTF-8 -bso1 -bse2 -bsp0
+list: 7zz l -slt -ba -sccUTF-8 -bso1 -bse2 -bsp2 listing.zip
+progress: 7zz a -t7z -m0=LZMA2:d=64k -mx=7 -mmt=1 -y -sccUTF-8 -scsUTF-8 -spd -bso1 -bse2 -bsp2 progress.7z @progress-list.utf8
+error: 7zz t -y -sccUTF-8 -bso1 -bse2 -bsp2 invalid.7z

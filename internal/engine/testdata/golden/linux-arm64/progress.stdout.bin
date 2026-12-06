@@ -1,0 +1,15 @@
+
+7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit arm_v:8-A locale=C.UTF-8 Threads:2 OPEN_MAX:524288, ASM
+
+Scanning the drive:
+1 file, 33554432 bytes (32 MiB)
+
+Creating archive: progress.7z
+
+Add new data to archive: 1 file, 33554432 bytes (32 MiB)
+
+
+Files read from disk: 1
+Archive size: 33556642 bytes (33 MiB)
+Everything is Ok
